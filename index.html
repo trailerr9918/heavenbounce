@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Heaven Bounce</title>
+    <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: 'Montserrat', sans-serif;
+        }
+
+        body {
+            background: #000;
+            overflow: hidden;
+            height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: flex-start;
+            padding-top: 50px;
+        }
+
+        .background {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: url('BEGIN.png') no-repeat center center;
+            background-size: cover;
+            z-index: -1;
+        }
+
+        .container {
+            text-align: center;
+            z-index: 10;
+            padding: 1.5rem;
+            background: rgba(255, 255, 255, 0.9);
+            border-radius: 20px;
+            border: 4px solid #2ecc71;
+            box-shadow: 0 8px 0 #27ae60, 0 12px 20px rgba(0,0,0,0.3);
+            animation: slideDown 0.8s ease-out;
+            max-width: 400px;
+            width: 85%;
+            margin-top: 20px;
+        }
+
+        .game-title {
+            font-size: 2.5rem;
+            font-weight: 800;
+            color: #2ecc71;
+            margin-bottom: 1rem;
+            letter-spacing: 2px;
+            text-shadow: 2px 2px 0 #27ae60;
+            position: relative;
+            animation: titleHop 0.8s ease infinite alternate;
+        }
+
+        .start-btn {
+            background: linear-gradient(to bottom, #2ecc71, #27ae60);
+            color: white;
+            border: none;
+            padding: 0.8rem 2rem;
+            font-size: 1.2rem;
+            font-weight: 700;
+            border-radius: 50px;
+            cursor: pointer;
+            margin-top: 1rem;
+            transition: all 0.2s ease;
+            box-shadow: 0 5px 0 #219653;
+            text-decoration: none;
+            display: inline-block;
+            position: relative;
+            top: 0;
+        }
+
+        .start-btn:hover {
+            top: -3px;
+            box-shadow: 0 8px 0 #219653;
+            transform: scale(1.05);
+        }
+
+        .start-btn:active {
+            top: 2px;
+            box-shadow: 0 3px 0 #219653;
+        }
+
+        .subtitle {
+            color: #333;
+            font-size: 1rem;
+            margin-top: 0.5rem;
+            font-weight: 500;
+        }
+
+        .cloud {
+            position: absolute;
+            background: white;
+            border-radius: 50%;
+            box-shadow: 0 5px 10px rgba(0,0,0,0.1);
+            z-index: -1;
+        }
+
+        .cloud-1 {
+            width: 60px;
+            height: 30px;
+            top: 30px;
+            left: 15%;
+            animation: float 4s ease-in-out infinite;
+        }
+
+        .cloud-2 {
+            width: 40px;
+            height: 20px;
+            top: 60px;
+            right: 10%;
+            animation: float 3s ease-in-out infinite reverse;
+        }
+
+        .bounce-element {
+            position: absolute;
+            width: 20px;
+            height: 20px;
+            background: #2ecc71;
+            border-radius: 50%;
+            animation: bounce 2s infinite;
+            z-index: -1;
+        }
+
+        .loading {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: #000;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+            transition: opacity 0.5s ease;
+        }
+
+        .loading-circle {
+            width: 50px;
+            height: 50px;
+            border: 5px solid rgba(46, 204, 113, 0.3);
+            border-top: 5px solid #2ecc71;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes slideDown {
+            0% { 
+                transform: translateY(-100px);
+                opacity: 0;
+            }
+            100% { 
+                transform: translateY(0);
+                opacity: 1;
+            }
+        }
+
+        @keyframes titleHop {
+            from { transform: translateY(0); }
+            to { transform: translateY(-5px); }
+        }
+
+        @keyframes bounce {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-15px); }
+        }
+
+        @keyframes float {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-8px); }
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        /* Responsive design */
+        @media (max-width: 768px) {
+            body {
+                padding-top: 30px;
+            }
+            
+            .game-title {
+                font-size: 2rem;
+            }
+            
+            .container {
+                padding: 1.2rem;
+                width: 90%;
+                margin-top: 10px;
+            }
+            
+            .cloud-1 {
+                top: 20px;
+                left: 10%;
+            }
+            
+            .cloud-2 {
+                top: 40px;
+                right: 8%;
+            }
+        }
+    </style>
+</head>
+<body>
+    <!-- Simple loading screen -->
+    <div class="loading" id="loading">
+        <div class="loading-circle"></div>
+    </div>
+
+    <!-- Background image -->
+    <div class="background"></div>
+
+    <!-- Decorative elements -->
+    <div class="cloud cloud-1"></div>
+    <div class="cloud cloud-2"></div>
+    <div class="bounce-element" style="top: 15%; left: 8%; animation-delay: 0s;"></div>
+    <div class="bounce-element" style="top: 25%; right: 12%; animation-delay: 0.5s;"></div>
+    <div class="bounce-element" style="top: 35%; left: 15%; animation-delay: 1s;"></div>
+
+    <!-- Main content -->
+    <div class="container">
+        <h1 class="game-title">HEAVEN BOUNCE</h1>
+        <p class="subtitle">Jump into a whimsical adventure!</p>
+        <a href="game.html" class="start-btn">START BOUNCING!</a>
+    </div>
+
+    <script>
+        // Quick loading screen - disappears fast
+        setTimeout(function() {
+            document.getElementById('loading').style.opacity = '0';
+            setTimeout(function() {
+                document.getElementById('loading').style.display = 'none';
+            }, 500);
+        }, 800);
+    </script>
+</body>
+</html>

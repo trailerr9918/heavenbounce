@@ -1,0 +1,22 @@
+/* ball.css — styles the canvas container (not the ball itself) */
+
+#gameCanvas {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    background: transparent;
+}
+
+.ball-shadow {
+    position: absolute;
+    width: 30px;
+    height: 10px;
+    background: rgba(0,0,0,0.25);
+    border-radius: 50%;
+    filter: blur(4px);
+    pointer-events: none;
+    transition: transform 0.15s ease;
+}
