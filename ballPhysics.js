@@ -1,6 +1,8 @@
 // ballPhysics.js
-// Fixed ball physics with reliable P (dribble) behavior.
-// No glow, no renderer-dependent timing. Minimal, defensive implementation.
+// Ball physics with reliable P (dribble) behaviour and resolution independence.
+//
+// All pixel-valued constants are multiplied by view.uiScale so that a bounce
+// covers the same fraction of the screen regardless of device size.
 
 import {
   GRAVITY,
@@ -11,107 +13,111 @@ import {
   AIR_DRAG,
   GROUND_FRICTION,
   MAX_VX,
-  IMPACT_MULTIPLIER,
-  BASE_BOUNCE_MULTIPLIER
+  MAX_BOUNCE_VY,
+  BASE_BOUNCE_MULTIPLIER,
+  DRIBBLE_WINDOW_MS
 } from './gameConfig.js';
+import { view } from './viewport.js';
+
+// SINGLE TIMEBASE.
+// The collision resolver calls landedVisualReset() with performance.now()
+// (ms since page load) while applyDribble() previously read Date.now() (ms
+// since 1970). The dribble window was therefore always ~1.7e12 ms in the past
+// and P could never fire. Everything now goes through nowMs().
+const nowMs = () => (typeof performance !== 'undefined' && performance.now)
+  ? performance.now()
+  : Date.now();
 
 export class Ball {
   constructor(renderer) {
     this.renderer = renderer || null;
 
-    // visual radius (renderer may set this)
     this.r = (renderer && renderer.radius) ? renderer.radius : 14;
 
-    // position / velocity
     this.x = 200;
     this.y = 200;
     this.vx = 0;
     this.vy = 0;
 
-    // previous frame values for impact calc
     this.prevX = this.x;
     this.prevY = this.y;
     this.prevVY = 0;
 
-    // gameplay state
     this.energy = 8;
-    this.lastImpact = 0;         // measuredImpact (fallSpeed * IMPACT_MULTIPLIER) stored on landing
+    this.lastImpact = 0;
     this.onPlatform = false;
     this.isFrozen = false;
     this.rolling = false;
 
-    // dribble window (ms timestamp)
     this._canDribbleUntil = 0;
+    this._dribbleFlash = 0;
 
-    // death flags
     this._inDeathSequence = false;
     this._deathStart = 0;
     this._deathDuration = 0;
   }
 
-  // apply a bounce from collision resolver; measuredImpact should already include IMPACT_MULTIPLIER
-  applyBounce(measuredImpact = 0, modifier = 1, now = Date.now()) {
+  get scale() {
+    return (view && typeof view.uiScale === 'number' && view.uiScale > 0) ? view.uiScale : 1;
+  }
+
+  applyBounce(measuredImpact = 0, modifier = 1, now = nowMs()) {
     if (this.isFrozen) return;
 
+    const s = this.scale;
     const safeDecay = (typeof BOUNCE_DECAY === 'number') ? Math.min(1.0, BOUNCE_DECAY) : 0.92;
     const baseMult = (typeof BASE_BOUNCE_MULTIPLIER === 'number') ? BASE_BOUNCE_MULTIPLIER : 0.7;
     const raw = Math.abs(measuredImpact || 0) * baseMult * (modifier || 1);
-    const MIN_BOUNCE = 0.25;
-    const finalEnergy = Math.max(MIN_BOUNCE, raw * safeDecay);
+    const MIN_BOUNCE = 0.25 * s;
+    let finalEnergy = Math.max(MIN_BOUNCE, raw * safeDecay);
+
+    // Enforce the runaway-height guard (previously exported but never used).
+    finalEnergy = Math.min(finalEnergy, MAX_BOUNCE_VY * s);
 
     this.vy = -Math.abs(finalEnergy);
     this.energy = finalEnergy;
-
-    // record measured impact for P logic (measuredImpact expected = fallSpeed * IMPACT_MULTIPLIER)
     this.lastImpact = Math.abs(measuredImpact || 0);
 
-    // call landed visual helper (no glow)
     try {
       if (typeof this.landedVisualReset === 'function') this.landedVisualReset(now);
     } catch (e) {}
   }
 
-  // apply the P (dribble) boost — robust checks and one-shot behavior
   applyDribble() {
-    const now = Date.now();
+    const now = nowMs();
+    const s = this.scale;
 
-    // must be on a platform (or very recently landed if you prefer - keep strict)
-    if (!this.onPlatform) return;
-
-    // must be within the dribble window
-    if (now > (this._canDribbleUntil || 0)) return;
+    if (!this.onPlatform) return false;
+    if (now > (this._canDribbleUntil || 0)) return false;
 
     const impact = Math.abs(this.lastImpact || 0);
-    if (impact <= 0) return;
+    if (impact <= 0) return false;
 
-    // make the threshold a bit more forgiving due to IMPACT_MULTIPLIER tuning
-    const effectiveThresh = (typeof P_EFFECTIVE_THRESHOLD === 'number') ? (P_EFFECTIVE_THRESHOLD * 1.8) : 3.6;
-    if (impact > effectiveThresh) return;
+    // Threshold and impact both live in scaled pixel space.
+    const effectiveThresh = ((typeof P_EFFECTIVE_THRESHOLD === 'number') ? P_EFFECTIVE_THRESHOLD * 1.8 : 3.6) * s;
+    if (impact > effectiveThresh) return false;
 
-    // compute boost: capped
-    const cap = (typeof P_CAP === 'number') ? P_CAP : 3.2;
-    const add = (typeof P_ADD === 'number') ? P_ADD : 1.4;
+    const cap = ((typeof P_CAP === 'number') ? P_CAP : 3.2) * s;
+    const add = ((typeof P_ADD === 'number') ? P_ADD : 1.4) * s;
     const boosted = Math.min(cap, impact + add);
 
-    this.vy = -Math.abs(boosted);
+    this.vy = -Math.abs(Math.min(boosted, MAX_BOUNCE_VY * s));
     this.energy = Math.abs(this.vy);
 
-    // leave platform AFTER applying the bounce
     this.onPlatform = false;
-
-    // one-use per landing
     this._canDribbleUntil = 0;
+    this._dribbleFlash = now + 140;
 
-    // small squash visual if renderer supports it (defensive)
     try {
       if (this.renderer && typeof this.renderer.squash === 'function') {
         this.renderer.squash(0.20);
         setTimeout(() => { try { this.renderer.resetSquash(); } catch (e) {} }, 140);
       }
     } catch (e) {}
+
+    return true;
   }
 
-  // called by collision resolver on a clean landing; sets dribble window
   landedVisualReset(now) {
     try {
       if (this.renderer && typeof this.renderer.squash === 'function') {
@@ -121,45 +127,47 @@ export class Ball {
     } catch (e) {}
 
     this.onPlatform = true;
-
-    // dribble window length (ms)
-    const WINDOW_MS = 300;
-    this._canDribbleUntil = (typeof now === 'number' ? now : Date.now()) + WINDOW_MS;
+    this._canDribbleUntil = (typeof now === 'number' ? now : nowMs()) + DRIBBLE_WINDOW_MS;
   }
 
   update(dt) {
     if (this.isFrozen) return;
 
+    const s = this.scale;
+
     this.prevX = this.x;
     this.prevY = this.y;
     this.prevVY = this.vy;
 
-    // gravity
-    this.vy += GRAVITY * dt;
+    this.vy += GRAVITY * s * dt;
 
-    // horizontal drag/clamp
-    this.vx *= AIR_DRAG;
-    this.vx = Math.max(-MAX_VX, Math.min(MAX_VX, this.vx));
+    // Frame-rate independent drag: AIR_DRAG is defined per 60fps frame, so it
+    // must be raised to the dt power rather than applied once per update.
+    this.vx *= Math.pow(AIR_DRAG, dt);
+    const maxVx = MAX_VX * s;
+    this.vx = Math.max(-maxVx, Math.min(maxVx, this.vx));
 
-    // integrate (dt normalized so dt ~ 1 at 60fps)
+    // Clamp fall speed: on a slow phone a long frame could otherwise tunnel the
+    // ball straight through a platform between two samples.
+    const maxFall = MAX_BOUNCE_VY * s * 1.6;
+    if (this.vy > maxFall) this.vy = maxFall;
+
     this.x += this.vx * dt * 12;
     this.y += this.vy * dt * 12;
 
-    // ground friction when on platform
-    if (this.onPlatform) this.applyGroundFriction();
+    if (this.onPlatform) this.applyGroundFriction(dt);
 
-    // if still marked onPlatform but moving upward beyond window, clear it
     if (this.onPlatform) {
-      const now = Date.now();
-      if (now > (this._canDribbleUntil || 0) && this.vy < -0.6) {
+      const now = nowMs();
+      if (now > (this._canDribbleUntil || 0) && this.vy < -0.6 * s) {
         this.onPlatform = false;
       }
     }
   }
 
-  applyGroundFriction() {
-    this.vx *= GROUND_FRICTION;
-    if (Math.abs(this.vx) < 0.03) this.vx = 0;
+  applyGroundFriction(dt = 1) {
+    this.vx *= Math.pow(GROUND_FRICTION, dt);
+    if (Math.abs(this.vx) < 0.03 * this.scale) this.vx = 0;
   }
 
   freeze() {

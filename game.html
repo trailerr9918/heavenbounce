@@ -2,23 +2,160 @@
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>Heaven Bounce - Test Build</title>
+<!-- viewport-fit=cover + safe-area padding keeps the HUD clear of notches. -->
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
+<meta name="theme-color" content="#071028" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<title>Heaven Bounce</title>
 <style>
-  html,body{height:100%;margin:0;background:#0b0f1a;color:#fff;font-family:Inter,Arial, sans-serif;overflow:hidden}
-  #gameContainer{width:100%;height:100%;position:relative;background:#071028}
-  #gameCanvas{position:absolute;left:0;top:0;width:100vw;height:100vh;display:block}
-  #loadingText{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-weight:700}
-  #hud{position:absolute;left:8px;top:8px;background:rgba(0,0,0,0.35);padding:6px 8px;border-radius:6px;font:13px monospace}
+  :root {
+    --safe-t: env(safe-area-inset-top, 0px);
+    --safe-b: env(safe-area-inset-bottom, 0px);
+    --safe-l: env(safe-area-inset-left, 0px);
+    --safe-r: env(safe-area-inset-right, 0px);
+  }
+
+  html, body {
+    height: 100%;
+    margin: 0;
+    background: #0b0f1a;
+    color: #fff;
+    font-family: Inter, system-ui, -apple-system, Arial, sans-serif;
+    overflow: hidden;
+    /* Stop iOS rubber-band scroll and double-tap zoom stealing game taps. */
+    overscroll-behavior: none;
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  #gameContainer {
+    position: fixed;
+    inset: 0;
+    /* dvh tracks the shrinking URL bar on mobile; vh fallback for old browsers. */
+    height: 100vh;
+    height: 100dvh;
+    width: 100vw;
+    background: #071028;
+    overflow: hidden;
+  }
+
+  #gameCanvas {
+    position: absolute;
+    left: 0; top: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    touch-action: none;
+  }
+
+  #loadingText {
+    position: absolute;
+    left: 50%; top: 50%;
+    transform: translate(-50%, -50%);
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    z-index: 30;
+  }
+
+  #hud {
+    position: absolute;
+    left: calc(8px + var(--safe-l));
+    top: calc(8px + var(--safe-t));
+    background: rgba(0,0,0,0.38);
+    padding: 6px 9px;
+    border-radius: 8px;
+    font: 12px/1.35 ui-monospace, SFMono-Regular, Menlo, monospace;
+    pointer-events: none;
+    z-index: 20;
+    max-width: calc(100vw - 24px);
+  }
+
+  /* ---- Touch controls: hidden by default, shown only on touch devices ---- */
+  #touchUI { display: none; }
+  body.is-touch #touchUI { display: block; }
+
+  .tbtn {
+    position: absolute;
+    bottom: calc(18px + var(--safe-b));
+    width: 74px;
+    height: 74px;
+    border-radius: 50%;
+    background: rgba(255,255,255,0.13);
+    border: 2px solid rgba(255,255,255,0.30);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    color: #fff;
+    font-size: 26px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 25;
+    touch-action: none;
+    transition: transform .08s ease, background .08s ease;
+  }
+  .tbtn.pressed {
+    background: rgba(255,255,255,0.30);
+    transform: scale(0.93);
+  }
+
+  #btnLeft  { left: calc(16px + var(--safe-l)); }
+  #btnRight { left: calc(102px + var(--safe-l)); }
+  #btnDribble {
+    right: calc(16px + var(--safe-r));
+    width: 88px; height: 88px;
+    font-size: 15px;
+    letter-spacing: 1px;
+    background: rgba(46,204,113,0.26);
+    border-color: rgba(46,204,113,0.65);
+  }
+  #btnDribble.pressed { background: rgba(46,204,113,0.46); }
+
+  /* Landscape phones are short: shrink controls so they don't eat the play area. */
+  @media (max-height: 460px) {
+    .tbtn { width: 58px; height: 58px; font-size: 21px; bottom: calc(10px + var(--safe-b)); }
+    #btnRight { left: calc(82px + var(--safe-l)); }
+    #btnDribble { width: 68px; height: 68px; font-size: 13px; }
+  }
+
+  #hint {
+    position: absolute;
+    left: 50%;
+    bottom: calc(120px + var(--safe-b));
+    transform: translateX(-50%);
+    background: rgba(0,0,0,0.55);
+    padding: 9px 15px;
+    border-radius: 999px;
+    font-size: 13px;
+    text-align: center;
+    z-index: 26;
+    pointer-events: none;
+    transition: opacity .6s ease;
+    white-space: nowrap;
+  }
+  #hint.hidden { opacity: 0; }
 </style>
 </head>
 <body>
 <div id="gameContainer">
-  <div id="loadingText">Loading...</div>
   <canvas id="gameCanvas"></canvas>
+  <div id="loadingText">Loading...</div>
   <div id="hud"></div>
-  <!-- hidden BG for canvas drawing -->
-  <img id="bgImage" src="BG.jpg" style="display:none" />
+
+  <div id="touchUI">
+    <div class="tbtn" id="btnLeft"  aria-label="Move left">&#9664;</div>
+    <div class="tbtn" id="btnRight" aria-label="Move right">&#9654;</div>
+    <div class="tbtn" id="btnDribble" aria-label="Dribble">DRIBBLE</div>
+  </div>
+
+  <div id="hint"></div>
+
+  <!-- Background: filename is case-sensitive on most servers (was BG.jpg -> 404). -->
+  <img id="bgImage" src="Bg.jpg" alt="" style="display:none" />
 </div>
 <script type="module" src="./main.js"></script>
 </body>

@@ -4,6 +4,14 @@
 // Also supports excludedZones to avoid immediate respawn where a platform just fell away.
 
 import * as PF from './platformPhysics.js';
+import { view } from './viewport.js';
+
+/** Live world scale. */
+function S() { return (view && view.uiScale) ? view.uiScale : 1; }
+
+/** Canvas dimensions in CSS pixels (canvas.width/height are DPR-scaled). */
+function cw(c) { return (view && view.width) ? view.width : (c ? c.width : 800); }
+function ch(c) { return (view && view.height) ? view.height : (c ? c.height : 600); }
 
 const DEBUG_SPAWN = false;
 
@@ -92,7 +100,7 @@ function getHighestPlatformY(platforms) {
 
 // Helper: create a simple fallback platform object with a drawable canvas
 function createFallbackPlatform(canvas, x, y, width = null, height = null) {
-  const w = width || Math.max(80, Math.round(canvas.width * 0.6));
+  const w = width || Math.max(80, Math.round(cw(canvas) * 0.6));
   const h = height || 40;
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
@@ -138,27 +146,24 @@ export async function spawnInitial(canvas, ball, PLATFORM_FILES) {
   let ground = null;
   try {
     if (PF && typeof PF.createPlatformWithMask === 'function') {
-      ground = await PF.createPlatformWithMask('6.png', 20, canvas.height - 120);
+      ground = await PF.createPlatformWithMask('6.png', 20, ch(canvas) - 120 * S());
     }
   } catch (e) {
     ground = null;
     console.warn('Ground spawn failed', e);
   }
   if (!ground) {
-    ground = createFallbackPlatform(canvas, 20, canvas.height - 120, canvas.width - 40, 48);
+    ground = createFallbackPlatform(canvas, 20, ch(canvas) - 120 * S(), cw(canvas) - 40, 48 * S());
   }
 
-  // Normalize width/x
-  if (ground && typeof ground.width === 'number') {
-    if (ground.width > canvas.width - 40) {
-      ground.width = canvas.width - 40;
-      ground.x = 20;
-    } else {
-      ground.x = Math.round((canvas.width - ground.width) / 2);
-    }
-  } else {
-    ground.width = ground.width || Math.max(80, canvas.width - 40);
-    ground.x = ground.x || 20;
+  // The ground must span the screen, otherwise on a phone (where a platform is
+  // only ~68px of a 393px screen) the player immediately falls off the edge.
+  // Stretching is safe: collision reads the mask via normalised coordinates.
+  if (ground) {
+    ground.width = Math.max(80, cw(canvas) - 40);
+    ground.x = 20;
+    if (ground._mask) ground._scaleX = ground.width / ground._mask.w;
+    ground.isGround = true;
   }
 
   platforms.push(ground);
@@ -166,18 +171,21 @@ export async function spawnInitial(canvas, ball, PLATFORM_FILES) {
   // place ball safely
   if (ball) {
     ball.x = (ground.x || 20) + (ground.width || 120) / 2;
-    ball.y = (ground.y || (canvas.height - 120)) - (ball.r || 14);
+    ball.y = (ground.y || (ch(canvas) - 120 * S())) - (ball.r || 14);
     ball.vx = 0; ball.vy = 0; ball.onPlatform = false;
   }
 
-  const horizontalStep = Math.round(Math.max(80, canvas.width * BASE_HORIZONTAL_FRACTION));
-  let currentX = (ball && ball.x) ? ball.x - horizontalStep : 100;
-  let currentY = (ground && typeof ground.y === 'number') ? ground.y - BASE_VERTICAL_GAP : (canvas.height - 120 - BASE_VERTICAL_GAP);
+  const horizontalStep = Math.round(Math.max(80 * S(), cw(canvas) * BASE_HORIZONTAL_FRACTION));
+  let currentX = (ball && ball.x) ? ball.x - horizontalStep : cw(canvas) * 0.25;
+  let currentY = (ground && typeof ground.y === 'number')
+    ? ground.y - BASE_VERTICAL_GAP * S()
+    : (ch(canvas) - 120 * S() - BASE_VERTICAL_GAP * S());
   let direction = 1;
 
   // initial ladder
   for (let i = 0; i < 10; i++) {
-    currentX = Math.max(24, Math.min(canvas.width - 120, currentX));
+    const approxW = 118 * S();
+    currentX = Math.max(8, Math.min(cw(canvas) - approxW - 8, currentX));
     const file = choosePlatformByDifficulty(0);
     let p = null;
     try {
@@ -201,7 +209,7 @@ export async function spawnInitial(canvas, ball, PLATFORM_FILES) {
       _spawnedCount++;
     }
 
-    currentY -= (BASE_VERTICAL_GAP + Math.random() * GAP_VARIANCE);
+    currentY -= (BASE_VERTICAL_GAP + Math.random() * GAP_VARIANCE) * S();
     currentX += direction * horizontalStep;
     direction *= -1;
   }
@@ -218,7 +226,7 @@ export async function maybeSpawn(platforms, canvas, PLATFORM_FILES, ball, now = 
   if (!platforms || !canvas) return;
 
   const diff = difficultyFactor(now, ball);
-  const topThreshold = Math.round(canvas.height * 0.25);
+  const topThreshold = Math.round(ch(canvas) * 0.25);
 
   // count how many non-removed platforms are above the threshold
   let countAbove = 0;
@@ -241,15 +249,16 @@ export async function maybeSpawn(platforms, canvas, PLATFORM_FILES, ball, now = 
     localAttempts++;
 
     let highestY = getHighestPlatformY(platforms);
-    if (highestY === null) highestY = Math.round(canvas.height * 0.25);
+    if (highestY === null) highestY = Math.round(ch(canvas) * 0.25);
 
-    const gapBase = BASE_VERTICAL_GAP + Math.round(diff * 60);
-    const verticalGap = gapBase + Math.round(Math.random() * GAP_VARIANCE);
-    const horizStep = Math.round(Math.max(60, canvas.width * (BASE_HORIZONTAL_FRACTION + diff * 0.06)));
+    const gapBase = (BASE_VERTICAL_GAP + Math.round(diff * 60)) * S();
+    const verticalGap = gapBase + Math.round(Math.random() * GAP_VARIANCE * S());
+    const horizStep = Math.round(Math.max(60 * S(), cw(canvas) * (BASE_HORIZONTAL_FRACTION + diff * 0.06)));
 
     const direction = (Math.random() > 0.5) ? 1 : -1;
-    let newX = Math.round((canvas.width / 2) + (Math.random() - 0.5) * (canvas.width * 0.35) + direction * horizStep);
-    newX = Math.max(22, Math.min(canvas.width - 120, newX));
+    let newX = Math.round((cw(canvas) / 2) + (Math.random() - 0.5) * (cw(canvas) * 0.35) + direction * horizStep);
+    const approxW2 = 118 * S();
+    newX = Math.max(8, Math.min(cw(canvas) - approxW2 - 8, newX));
     const newY = Math.round(highestY - verticalGap);
 
     // check excluded zones — if inside any, try another position
@@ -307,8 +316,7 @@ export async function maybeSpawn(platforms, canvas, PLATFORM_FILES, ball, now = 
  */
 export function updatePlatforms(platforms, dt, now = performance.now()) {
   // Get canvas height safely
-  const mainCanvas = (typeof document !== 'undefined') ? (document.getElementById && document.getElementById('gameCanvas')) : null;
-  const canvasHeight = (mainCanvas && mainCanvas.height) ? mainCanvas.height : (window && window.innerHeight ? window.innerHeight : 600);
+  const canvasHeight = ch(null);
 
   for (const pl of platforms) {
     if (!pl) continue;
@@ -383,7 +391,8 @@ export function updatePlatforms(platforms, dt, now = performance.now()) {
       if (typeof pl.fallSpeed !== 'number') pl.fallSpeed = 1.8;
 
       // accelerate platform downward
-      pl.fallSpeed = Math.min(FALL_TERMINAL, pl.fallSpeed + FALL_GRAVITY * Math.max(0.6, dt));
+      const sc = S();
+      pl.fallSpeed = Math.min(FALL_TERMINAL * sc, pl.fallSpeed + FALL_GRAVITY * sc * Math.max(0.6, dt));
       pl.y += pl.fallSpeed * Math.max(0.6, dt); // scale by dt for smoother motion on low dt
 
       // fade more strongly as it falls (optional)
@@ -402,7 +411,7 @@ export function updatePlatforms(platforms, dt, now = performance.now()) {
       }
 
       // remove when far below screen or fully transparent
-      if (pl.y > canvasHeight + REMOVE_BELOW_SCREEN || (typeof pl.opacity === 'number' && pl.opacity <= 0.02)) {
+      if (pl.y > canvasHeight + REMOVE_BELOW_SCREEN * S() || (typeof pl.opacity === 'number' && pl.opacity <= 0.02)) {
         pl.removed = true;
         continue;
       }

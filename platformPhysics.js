@@ -3,6 +3,32 @@
 // Rocky platform behaviour: mark broken and schedule fall via _brokenAt; platformManager will animate shake -> fall.
 
 import { GLOBAL_SCALE, PERIMETER_SAMPLES, IMPACT_MULTIPLIER, BASE_BOUNCE_MULTIPLIER, BOUNCE_DECAY } from './gameConfig.js';
+import { view } from './viewport.js';
+
+/** Live platform sprite scale (GLOBAL_SCALE folded with responsive uiScale). */
+function platformScale() {
+  return (view && typeof view.platformScale === 'number' && view.platformScale > 0)
+    ? view.platformScale
+    : GLOBAL_SCALE;
+}
+
+/**
+ * Resize an existing platform in place to the current world scale, anchored on
+ * its horizontal centre so the level doesn't visually jump on rotate.
+ */
+export function rescalePlatform(pl) {
+  if (!pl || !pl._mask) return;
+  const sc = platformScale();
+  const newW = Math.max(1, Math.round(pl._mask.w * sc));
+  const newH = Math.max(1, Math.round(pl._mask.h * sc));
+  if (newW === pl.width && newH === pl.height) return;
+  const cx = pl.x + pl.width / 2;
+  pl.x = Math.round(cx - newW / 2);
+  pl.width = newW;
+  pl.height = newH;
+  pl._scaleX = newW / pl._mask.w;
+  pl._scaleY = newH / pl._mask.h;
+}
 
 const DEBUG_COLLISION = false;
 
@@ -49,8 +75,9 @@ export async function preloadPlatformImage(src) {
 
 export async function createPlatformWithMask(imageFile, x, y) {
   const mask = await preloadPlatformImage(imageFile);
-  const finalW = Math.max(1, Math.round(mask.w * GLOBAL_SCALE));
-  const finalH = Math.max(1, Math.round(mask.h * GLOBAL_SCALE));
+  const sc = platformScale();
+  const finalW = Math.max(1, Math.round(mask.w * sc));
+  const finalH = Math.max(1, Math.round(mask.h * sc));
   const pl = {
     image: imageFile,
     x, y, width: finalW, height: finalH,
@@ -126,9 +153,22 @@ function applyDecayedBounce(ball, impactForce, now) {
 function sideCollisionResponse(ball, samples) {
   const left = samples.some(s => s.solid && Math.cos(s.angle) < -0.6);
   const right = samples.some(s => s.solid && Math.cos(s.angle) > 0.6);
-  if (left && ball.vx < 0) ball.vx = Math.abs(ball.vx) * 0.3;
-  else if (right && ball.vx > 0) ball.vx = -Math.abs(ball.vx) * 0.3;
-  else if (ball.vy < 0) ball.vy *= 0.6;
+
+  // A genuine head-bump: solid geometry directly ABOVE the ball centre.
+  // sin(angle) < -0.6 is the top arc of the sample circle.
+  const above = samples.some(s => s.solid && Math.sin(s.angle) < -0.6);
+
+  if (left && ball.vx < 0) {
+    ball.vx = Math.abs(ball.vx) * 0.3;
+  } else if (right && ball.vx > 0) {
+    ball.vx = -Math.abs(ball.vx) * 0.3;
+  } else if (ball.vy < 0 && above) {
+    // Only damp upward motion when we actually hit something overhead.
+    // Previously this ran on ANY unclassified overlap, so every frame spent
+    // rising through a sprite's transparent padding multiplied vy by 0.6 —
+    // which silently ate the entire dribble boost and capped the climb.
+    ball.vy *= 0.6;
+  }
 }
 
 // Precompute sample angles to avoid trig overhead
@@ -181,7 +221,7 @@ export function resolveBallPlatformCollision(ball, pl, now = performance.now()) 
   if (highest && typeof prevBottom !== 'undefined') {
     const topY = highest.worldY;
     if (prevBottom <= topY && currBottom >= topY) {
-      if (ball.vy >= -8) {
+      if (ball.vy >= -8 * (view.uiScale || 1)) {
         ball.y = topY - ball.r;
 
         if (pl.type === PLATFORM_TYPES.ICE) {
@@ -228,7 +268,8 @@ export function resolveBallPlatformCollision(ball, pl, now = performance.now()) 
 
       if (highest2 && typeof highest2.worldY !== 'undefined') {
         const landingY = highest2.worldY - ball.r;
-        if (ball.vy >= 0 && ball.y + ball.r <= landingY + 10) {
+        const landTol = 10 * (view.uiScale || 1);
+        if (ball.vy >= 0 && ball.y + ball.r <= landingY + landTol) {
           ball.y = landingY;
           if (pl.type === PLATFORM_TYPES.ICE) {
             ball.vx *= 0.5;
@@ -261,9 +302,10 @@ export function resolveBallPlatformCollision(ball, pl, now = performance.now()) 
         }
       } else {
         const topRectY = pl.y;
-        const TOLERANCE = 12;
+        const TOLERANCE = 12 * (view.uiScale || 1);
 
-        if ((prevBottom <= topRectY + TOLERANCE) && (currBottom >= topRectY - TOLERANCE) && ball.vy >= -8) {
+        if ((prevBottom <= topRectY + TOLERANCE) && (currBottom >= topRectY - TOLERANCE) &&
+            ball.vy >= -8 * (view.uiScale || 1)) {
           ball.y = topRectY - ball.r;
           applyDecayedBounce(ball, measuredImpact, now);
           if (pl.type === PLATFORM_TYPES.ICE) ball.vx *= 0.5;
@@ -355,7 +397,8 @@ export function cleanupPlatforms(platforms = [], canvasHeight = 600) {
 
     // If falling: apply gravity, update y, reduce opacity near disappear threshold
     if (pl.falling) {
-      pl.fallSpeed = Math.min(FALL_TERMINAL, (pl.fallSpeed || 0) + FALL_GRAVITY);
+      const s2 = (view.uiScale || 1);
+      pl.fallSpeed = Math.min(FALL_TERMINAL * s2, (pl.fallSpeed || 0) + FALL_GRAVITY * s2);
       pl.y += pl.fallSpeed;
       // fade out as it goes well past bottom or after willDisappearAt
       if (pl.shake && pl.shake.willDisappearAt) {
