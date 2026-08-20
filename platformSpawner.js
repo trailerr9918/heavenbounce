@@ -46,7 +46,16 @@ export function updatePlatforms(dt, now = performance.now()) {
 export function cleanupPlatforms(canvasHeight) {
   // compute removed ones by comparing arrays before & after cleanup
   const before = platforms.slice();
-  const after = PM.cleanupPlatforms ? PM.cleanupPlatforms(platforms, canvasHeight) : platforms.filter(p => !p.removed);
+
+  // platformManager exports no cleanupPlatforms(), so this always took the
+  // fallback branch, which only dropped already-`removed` platforms. Static
+  // platforms scrolled far below the viewport were retained forever, so the
+  // array grew without bound (96+ after a short climb) and every frame paid
+  // for collision checks against them.
+  const cutoff = canvasHeight + 600;
+  const after = (typeof PM.cleanupPlatforms === 'function')
+    ? PM.cleanupPlatforms(platforms, canvasHeight)
+    : platforms.filter(p => p && !p.removed && p.y <= cutoff);
 
   // detect removed
   const removed = [];

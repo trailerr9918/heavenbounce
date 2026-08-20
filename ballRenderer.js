@@ -2,6 +2,8 @@
 // Static sprite renderer using slime.png (idle/fall/land/bounce) and R1/L2 for right/left.
 // Scales slime.png to 30% and scales R1/L2 to match slime height.
 
+import { view } from './viewport.js';
+
 export class BallRenderer {
   constructor(ctx, providedRadius = null, slimeSrc = './slime.png', rightSrc = './R1.png', leftSrc = './L2.png') {
     this.ctx = ctx;
@@ -30,8 +32,8 @@ export class BallRenderer {
     this.rImg.onerror = () => { console.warn('Failed to load', this.rightSrc); };
     this.lImg.onerror = () => { console.warn('Failed to load', this.leftSrc); };
 
-    // CHANGE: slime scaled to 30% (was 0.10)
-    this.SLIME_TARGET_SCALE = 0.30; // 30% of original slime image
+    // Responsive: view.slimeScale = 0.30 * uiScale, recomputed on resize.
+    this.SLIME_TARGET_SCALE = (view && view.slimeScale) ? view.slimeScale : 0.30;
 
     // computed draw dims
     this.slimeDrawW = 0; this.slimeDrawH = 0;
@@ -47,10 +49,14 @@ export class BallRenderer {
 
     // velocity threshold for showing L/R sprites
     this.vxThreshold = 0.12;
+    this._lastScale = this.SLIME_TARGET_SCALE;
   }
 
   _maybeComputeScales() {
     if (!this.slimeLoaded) return;
+
+    // Re-read the live scale so a resize/orientation change resizes the sprite.
+    this.SLIME_TARGET_SCALE = (view && view.slimeScale) ? view.slimeScale : 0.30;
 
     const sW = this.slimeImg.width;
     const sH = this.slimeImg.height;
@@ -117,17 +123,22 @@ export class BallRenderer {
       return;
     }
 
-    if (!this.slimeDrawH || !this.slimeDrawW) this._maybeComputeScales();
+    const liveScale = (view && view.slimeScale) ? view.slimeScale : 0.30;
+    if (!this.slimeDrawH || !this.slimeDrawW || Math.abs(liveScale - this._lastScale) > 1e-4) {
+      this._maybeComputeScales();
+      this._lastScale = liveScale;
+    }
 
     let img = this.slimeImg;
     let drawW = this.slimeDrawW;
     let drawH = this.slimeDrawH;
 
-    if (vx > this.vxThreshold && this.rLoaded) {
+    const vxT = this.vxThreshold * ((view && view.uiScale) ? view.uiScale : 1);
+    if (vx > vxT && this.rLoaded) {
       img = this.rImg;
       drawW = this.rDrawW || this.slimeDrawW;
       drawH = this.rDrawH || this.slimeDrawH;
-    } else if (vx < -this.vxThreshold && this.lLoaded) {
+    } else if (vx < -vxT && this.lLoaded) {
       img = this.lImg;
       drawW = this.lDrawW || this.slimeDrawW;
       drawH = this.lDrawH || this.slimeDrawH;
